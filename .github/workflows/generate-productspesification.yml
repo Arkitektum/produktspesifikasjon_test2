@@ -154,12 +154,18 @@ jobs:
               scopes.append(current_scope)
 
           required_map = {
-              "metadataId": "metadata-id",
               "output_directory": "output-directory",
               "product_slug": "product-slug",
               "updated": "updated",
           }
+          # metadataId er valgfri: et datasett som ikke er registrert i kartkatalogen
+          # ennå beskrives midlertidig med dataset_title/-abstract/-organization, og
+          # kobles til Geonorge senere ved å sette metadataId.
           optional_map = {
+              "metadataId": "metadata-id",
+              "dataset_title": "dataset-title",
+              "dataset_abstract": "dataset-abstract",
+              "dataset_organization": "dataset-organization",
               "ogc_feature_api": "ogc-feature-api",
               "xmi_url": "xmi-model",
           }
@@ -173,6 +179,11 @@ jobs:
               raise SystemExit(
                   "Missing required keys in config.yml: "
                   + ", ".join(missing)
+              )
+          if not values.get("metadataId") and not values.get("dataset_title"):
+              raise SystemExit(
+                  "config.yml must have either metadataId (Geonorge UUID) or "
+                  "dataset_title (dataset not registered in kartkatalogen yet)"
               )
 
           feature_filter = []
@@ -193,6 +204,9 @@ jobs:
           ]
           geopackage_output = "true" if "geopackage" in selected_outputs else "false"
           odcs_output = "true" if "odcs" in selected_outputs else "false"
+          postgis_output = "true" if "postgis" in selected_outputs else "false"
+          # pygeoapi: én leveranse som gir to configer — én for PostGIS og én for GeoPackage.
+          pygeoapi_output = "true" if "pygeoapi" in selected_outputs else "false"
 
           # ldproxy-provider-dialekt: 'postgis' (default) eller 'geopackage'. GeoPackage-
           # provideren peker på den genererte gpkg-en, så den må da også bygges.
@@ -318,6 +332,8 @@ jobs:
                   )
               gh_out.write(f"geopackage-output={geopackage_output}\n")
               gh_out.write(f"odcs-output={odcs_output}\n")
+              gh_out.write(f"postgis-output={postgis_output}\n")
+              gh_out.write(f"pygeoapi-output={pygeoapi_output}\n")
               # Normalisert slug — produkttreet ligger under denne (samme som
               # prepare-action-en bruker). Skjema-katalogen henger på her.
               gh_out.write(f"product-slug-normalized={_pslug}\n")
@@ -340,6 +356,9 @@ jobs:
         with:
           feature-type-filter: ${{ steps.config.outputs.feature-type-filter }}
           metadata-id: ${{ steps.config.outputs.metadata-id }}
+          dataset-title: ${{ steps.config.outputs.dataset-title }}
+          dataset-abstract: ${{ steps.config.outputs.dataset-abstract }}
+          dataset-organization: ${{ steps.config.outputs.dataset-organization }}
           ogc-feature-api: ${{ steps.config.outputs.ogc-feature-api }}
           # Slår opp secret-verdien dynamisk fra navnet i config (single-secret,
           # ingen toJSON). Faller tilbake på CLIENTID/CLIENTKEY hvis config ikke
@@ -355,6 +374,12 @@ jobs:
           geopackage-output: ${{ steps.config.outputs.geopackage-output }}
           # Skriv også en ODCS-datakontrakt (.odcs.yaml) når config har outputs: odcs.
           odcs-output: ${{ steps.config.outputs.odcs-output }}
+          # Skriv også et PostGIS DDL-skript (.postgis.sql) når config har outputs: postgis.
+          postgis-output: ${{ steps.config.outputs.postgis-output }}
+          # Skriv også pygeoapi-configer (.pygeoapi-postgis.yml og .pygeoapi-gpkg.yml)
+          # når config har outputs: pygeoapi.
+          pygeoapi-postgis-output: ${{ steps.config.outputs.pygeoapi-output }}
+          pygeoapi-gpkg-output: ${{ steps.config.outputs.pygeoapi-output }}
 
       # ShapeChange: generer GML/XSD- og/eller JSON Schema når config har
       # outputs: xsd / jsonschema. Kjøres én gang PER datakilde (scope) i en
@@ -529,6 +554,9 @@ jobs:
           xmi-feature-catalogue-uml: ${{ steps.prepare.outputs.xmi-feature-catalogue-uml }}
           xmi-feature-catalogue-png: ${{ steps.xmi-feature-png.outputs.path }}
           updated: ${{ steps.config.outputs.updated }}
+          # Raw-lenker til de genererte output-filene (GeoPackage/skjema) i Leveranse-tabellen.
+          # Peker på default-branchen, der filene ligger etter at PR-en er merget.
+          repo-raw-base: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.event.repository.default_branch }}
       - name: Inspect generated files
         run: |
           echo "Markdown: ${{ steps.prepare.outputs.spec-markdown }}"
